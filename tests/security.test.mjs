@@ -74,9 +74,24 @@ test('driver application deletion rejects invalid IDs', async () => {
 
 test('private driver document and status routes require an authenticated admin', async () => {
     const documents = await fetch(`${baseUrl}/api/admin/drivers/1/documents`);
+    const documentDownload = await fetch(`${baseUrl}/api/admin/drivers/1/documents/privateHireDriverLicence/download`);
     const status = await fetch(`${baseUrl}/api/admin/drivers/1/status`, { method: 'PATCH' });
     assert.equal(documents.status, 401);
+    assert.equal(documentDownload.status, 401);
     assert.equal(status.status, 401);
+});
+
+test('private document download validates IDs and document keys before storage access', async () => {
+    const adminToken = jwt.sign(
+        { role: 'admin', email: 'admin@example.test' },
+        process.env.JWT_SECRET,
+        { expiresIn: '5m', issuer: 'us-executive-api', audience: 'us-executive-users' },
+    );
+    const headers = { Authorization: `Bearer ${adminToken}` };
+    const invalidId = await fetch(`${baseUrl}/api/admin/drivers/not-an-id/documents/privateHireDriverLicence/download`, { headers });
+    const unknownDocument = await fetch(`${baseUrl}/api/admin/drivers/1/documents/medicalReport/download`, { headers });
+    assert.equal(invalidId.status, 400);
+    assert.equal(unknownDocument.status, 404);
 });
 
 test('driver registration validates required declarations before database access', async () => {

@@ -250,7 +250,7 @@ export function DriverApplicationReview({ driver, onClose, onRefresh, accessToke
         const cleanupAttachmentUrls = () => attachmentObjectUrls.forEach((url) => URL.revokeObjectURL(url));
         try {
             printWindow.document.title = "Preparing application PDF";
-            const pdfDocuments = await getFreshDocuments();
+            const pdfDocuments = documents;
             const sections: Array<[string, Array<[string, unknown]>]> = [
                 ["Applicant and licensing", [
                     ["Application ID", driver.id], ["Submitted", driver.created_at ? new Date(driver.created_at).toLocaleString("en-GB") : ""],
@@ -296,10 +296,13 @@ export function DriverApplicationReview({ driver, onClose, onRefresh, accessToke
             for (const [key, document] of documentEntries) {
                 const label = documentLabels[key] || key;
                 const fileName = document.fileName || "Uploaded file";
-                if (!document.signedUrl) throw new Error(`${label} is missing a secure download link. Reopen the application and try the PDF export again.`);
-
-                const response = await fetch(document.signedUrl);
-                if (!response.ok) throw new Error(`${label} could not be downloaded for the PDF (HTTP ${response.status}). Reopen the application and retry.`);
+                const response = await fetch(`/api/admin/drivers/${encodeURIComponent(driver.id)}/documents/${encodeURIComponent(key)}/download`, {
+                    headers: await headers(),
+                });
+                if (!response.ok) {
+                    const result = await response.json().catch(() => ({}));
+                    throw new Error(result.message || `${label} could not be downloaded for the PDF (HTTP ${response.status}). Reopen the application and retry.`);
+                }
                 const blob = await response.blob();
                 if (!blob.size) throw new Error(`${label} downloaded empty and could not be included in the PDF.`);
 

@@ -957,6 +957,43 @@ app.get('/api/admin/drivers/:id/documents', authenticateAdmin, async (req, res) 
     }
 });
 
+app.get('/api/admin/drivers/:id/documents/:documentKey/download', authenticateAdmin, async (req, res) => {
+    if (req.admin.role !== 'admin') return res.status(403).json({ success: false, message: 'Forbidden.' });
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ success: false, message: 'Invalid driver ID.' });
+    const { documentKey } = req.params;
+    if (!Object.hasOwn(DOCUMENTS, documentKey)) return res.status(404).json({ success: false, message: 'The requested document is unavailable.' });
+    if (!supabase) return res.status(503).json({ success: false, message: 'Database connection is not configured.' });
+
+    try {
+        const { data: driver, error: driverError } = await supabase.from('drivers').select('application_data').eq('id', id).single();
+        if (driverError) throw driverError;
+        const document = driver?.application_data?.documents?.[documentKey];
+        const extension = getDocumentExtension(documentKey, document?.mimeType);
+        const sessionId = typeof document?.path === 'string' ? document.path.match(/^applications\/([^/]+)\//)?.[1] : null;
+        if (!extension || !validateSessionId(sessionId) || document.path !== `applications/${sessionId}/${documentKey}.${extension}`) {
+            return res.status(404).json({ success: false, message: 'The requested document is unavailable.' });
+        }
+
+        const { data, error } = await supabase.storage.from(BUCKET).download(document.path);
+        if (error || !data) {
+            console.error('Could not download private driver document:', error?.message || 'Empty storage response.');
+            return res.status(404).json({ success: false, message: 'The uploaded document could not be retrieved.' });
+        }
+
+        res.set({
+            'Content-Type': document.mimeType,
+            'Content-Disposition': `inline; filename="${documentKey}.${extension}"`,
+            'Cache-Control': 'private, no-store',
+            'X-Content-Type-Options': 'nosniff',
+        });
+        return res.status(200).send(Buffer.from(await data.arrayBuffer()));
+    } catch (error) {
+        console.error('Could not download private driver document:', error.message);
+        return res.status(500).json({ success: false, message: 'Unable to download the private document.' });
+    }
+});
+
 app.patch('/api/admin/drivers/:id/status', authenticateAdmin, async (req, res) => {
     const id = Number(req.params.id);
     const status = req.body?.status;
